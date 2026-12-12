@@ -42,7 +42,12 @@ runs:
         Architectures: ${_architecture}
         Signed-By: /etc/apt/keyrings/zabbly.asc
         EOF
-          sudo apt-get update
+          # GitHub ubuntu-26.04 runners preinstall packages.microsoft.com, which
+          # intermittently fails apt-get update with HTTP 403 and is unused here.
+          sudo rm -f \
+            /etc/apt/sources.list.d/microsoft-prod.list \
+            /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get install --yes --no-install-recommends \
             ca-certificates \
             curl \
