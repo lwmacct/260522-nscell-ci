@@ -2,6 +2,7 @@
 import errno
 import os
 import re
+import socket
 import subprocess
 import threading
 import time
@@ -11,6 +12,16 @@ CGROUP_ROOT = "/sys/fs/cgroup"
 IDLE_USAGE_LIMIT_PERCENT = 10.0
 IDLE_BUSY_TICK_TOLERANCE = 1
 CPU_SYSFS_ROOT = "/sys/devices/system/cpu"
+SEEKABLE_PROCFS_PATHS = [
+    "/proc/uptime",
+    "/proc/swaps",
+    "/proc/sys/kernel/random/boot_id",
+    "/sys/devices/virtual/dmi/id/product_uuid",
+    "/sys/module/nf_conntrack/parameters/hashsize",
+]
+# procfs sysctl files such as /proc/sys/net/ipv4/neigh/lo/retrans_time
+# return EOF for pread at offset > 0 on the host itself; they are not
+# seekable and are intentionally not asserted here.
 
 
 def optional_env_int(name):
@@ -112,6 +123,66 @@ def assert_cpu_max_present():
         raise RuntimeError("cpu.max is empty")
 
 
+def assert_seekable_procfs():
+    for path in SEEKABLE_PROCFS_PATHS:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            small = os.pread(fd, 2, 0)
+            rest = os.pread(fd, 4096, 2)
+            first = os.pread(fd, 4096, 0)
+            second = os.pread(fd, 4096, 1)
+            os.lseek(fd, 0, os.SEEK_SET)
+        finally:
+            os.close(fd)
+
+        if path == "/proc/uptime":
+            if len(small) != 2 or not rest.endswith(b"\n"):
+                raise RuntimeError(
+                    f"{path}: small pread(2, 0)+pread(4096, 2) = {small!r} + {rest!r}"
+                )
+        elif small + rest != first:
+            raise RuntimeError(
+                f"{path}: small pread(2, 0)+pread(4096, 2) = {small + rest!r}, want {first!r}"
+            )
+        want = max(len(first) - 1, 0)
+        if len(second) != want:
+            raise RuntimeError(
+                f"{path}: pread(1) returned {len(second)} bytes, want {want}"
+            )
+        print(f"seekable_procfs path={path} bytes0={len(first)} bytes1={len(second)}")
+
+
+def assert_hwmon_hidden():
+    hwmon_root = "/sys/class/hwmon"
+    if os.path.isdir(hwmon_root):
+        entries = os.listdir(hwmon_root)
+        if entries:
+            raise RuntimeError(f"{hwmon_root} exposed host sensors: {entries}")
+    direct = os.path.join(hwmon_root, "hwmon0")
+    try:
+        os.stat(direct)
+    except FileNotFoundError:
+        pass
+    else:
+        raise RuntimeError(f"direct lookup exposed hidden hwmon path: {direct}")
+    print("hwmon_hidden=true")
+
+
+def assert_virtual_net_sysfs_not_stale():
+    tx_path = "/sys/devices/virtual/net/lo/statistics/tx_packets"
+    before = int(read_text(tx_path))
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        for _ in range(3):
+            sock.sendto(b"nscell-probe", ("127.0.0.1", 9))
+    finally:
+        sock.close()
+    after = int(read_text(tx_path))
+    if after <= before:
+        raise RuntimeError(f"{tx_path} stayed stale after loopback traffic: before={before} after={after}")
+    print(f"virtual_net_lo_tx_packets before={before} after={after}")
+
+
 def assert_cpu_sysfs_passthrough_contract():
     online_path = os.path.join(CPU_SYSFS_ROOT, "online")
     for _ in range(32):
@@ -193,6 +264,24 @@ def assert_busy_cpu_usage_near_quota():
         raise RuntimeError(f"busy /proc/stat CPU usage is {usage:.2f}%, want near 100% of quota")
 
 
+def assert_uptime_idle_column(expected_visible, quota_limited):
+    with open("/proc/uptime", "r", encoding="utf-8") as file:
+        fields = file.read().split()
+    if len(fields) != 2:
+        raise RuntimeError(f"/proc/uptime fields = {fields}, want two values")
+    uptime, idle = float(fields[0]), float(fields[1])
+    if uptime <= 0 or idle < 0:
+        raise RuntimeError(f"/proc/uptime invalid values: uptime={uptime} idle={idle}")
+    max_idle = expected_visible * uptime + 1.0
+    if idle > max_idle:
+        raise RuntimeError(f"/proc/uptime idle={idle} exceeds visible capacity bound {max_idle:.2f}")
+    if quota_limited and idle >= uptime:
+        raise RuntimeError(f"/proc/uptime idle={idle} >= uptime={uptime}")
+    if not quota_limited and idle <= 0:
+        raise RuntimeError(f"/proc/uptime idle={idle} <= 0 on unlimited container")
+    print(f"uptime_columns uptime={uptime:.2f} idle={idle:.2f}")
+
+
 def main():
     expected_visible = optional_env_int("CI_PROCFS_CPU_EXPECT_VISIBLE")
     if expected_visible is None and os.environ.get("CI_PROCFS_CPU_EXPECT_VISIBLE_FROM_AFFINITY") == "1":
@@ -204,6 +293,9 @@ def main():
     check_idle = os.environ.get("CI_PROCFS_CPU_CHECK_IDLE") == "1"
 
     assert_cpu_max_present()
+    assert_seekable_procfs()
+    assert_hwmon_hidden()
+    assert_virtual_net_sysfs_not_stale()
     assert_cpu_sysfs_passthrough_contract()
     assert_visible_cpu_count(expected_visible)
     assert_affinity(expected_visible, should_match)
@@ -212,6 +304,9 @@ def main():
     if check_usage:
         assert_idle_cpu_usage_low()
         assert_busy_cpu_usage_near_quota()
+        assert_uptime_idle_column(expected_visible, quota_limited=True)
+    elif not check_idle:
+        assert_uptime_idle_column(expected_visible, quota_limited=False)
     print("procfs-cpu-probe-ok")
 
 
