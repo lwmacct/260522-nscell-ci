@@ -25,6 +25,25 @@ __assert_running() {
   docker inspect "$1" --format '{{.State.Running}}' | grep -qx true
 }
 
+__wait_for_shared_http() {
+  local _attempt _output
+
+  for _attempt in $(seq 1 30); do
+    if ! __assert_running "$_shared_netns_primary_name"; then
+      __container_logs "$_shared_netns_primary_name"
+      echo "shared network namespace primary container exited while waiting for HTTP readiness" >&2
+      return 1
+    fi
+    if _output="$(docker exec "$_shared_netns_secondary_name" wget -qO- http://127.0.0.1:8080/ 2>/dev/null)"; then
+      printf '%s' "$_output"
+      return 0
+    fi
+    sleep 0.5
+  done
+
+  docker exec "$_shared_netns_secondary_name" wget -qO- http://127.0.0.1:8080/
+}
+
 __main() {
   local _http_output _secondary_proc_net
 
@@ -63,9 +82,7 @@ __main() {
     "$_oci_base_image" \
     tail -f /dev/null >/dev/null
 
-  _http_output="$(docker exec \
-    "$_shared_netns_secondary_name" \
-    wget -qO- http://127.0.0.1:8080/)"
+  _http_output="$(__wait_for_shared_http)"
   printf 'shared-netns-http=%q\n' "$_http_output"
   if [[ "$_http_output" != "shared-netns-ok" ]]; then
     echo "secondary container could not reach the primary loopback service" >&2
