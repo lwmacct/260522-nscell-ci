@@ -663,6 +663,26 @@ __unload_veth() {
   fi
 }
 
+__unload_unix_diag() {
+  if lsmod | grep -q '^unix_diag '; then
+    sudo modprobe -r unix_diag
+  fi
+  if lsmod | grep -q '^unix_diag '; then
+    echo "cannot isolate unix_diag module state for module autoload policy" >&2
+    exit 1
+  fi
+}
+
+__unload_netlink_diag() {
+  if lsmod | grep -q '^netlink_diag '; then
+    sudo modprobe -r netlink_diag
+  fi
+  if lsmod | grep -q '^netlink_diag '; then
+    echo "cannot isolate netlink_diag module state for module autoload policy" >&2
+    exit 1
+  fi
+}
+
 __check_module_autoload_policy() (
   local _name="${_container_security_policy_name}-module"
   local _log_start
@@ -671,6 +691,8 @@ __check_module_autoload_policy() (
     docker rm -f "$_name" >/dev/null 2>&1 || true
     sudo modprobe -r xt_comment >/dev/null 2>&1 || true
     sudo modprobe -r veth >/dev/null 2>&1 || true
+    sudo modprobe -r unix_diag >/dev/null 2>&1 || true
+    sudo modprobe -r netlink_diag >/dev/null 2>&1 || true
   }
   trap __cleanup EXIT
 
@@ -709,6 +731,25 @@ __check_module_autoload_policy() (
     nscell-ci-container-security-policy-probe veth-module-autoload-allow
   __assert_bpf_module_audit "$_log_start" allow rtnl-link-veth
   lsmod | grep -q '^veth '
+
+  __unload_unix_diag
+  __log "checking net-pf-16-proto-4-type-1 (unix_diag) module autoload allowlist"
+  _log_start="$(wc -l <"$_daemon_log" 2>/dev/null || printf '0\n')"
+  timeout 120 docker run --rm --network none --runtime nscell "$_container_security_policy_image" \
+    nscell-ci-container-security-policy-probe unix-diag-module-autoload-allow
+  __assert_bpf_module_audit "$_log_start" allow net-pf-16-proto-4-type-1
+  lsmod | grep -q '^unix_diag '
+
+  __unload_netlink_diag
+  __log "checking net-pf-16-proto-4-type-16 (netlink_diag) same-prefix deny"
+  _log_start="$(wc -l <"$_daemon_log" 2>/dev/null || printf '0\n')"
+  timeout 120 docker run --rm --network none --runtime nscell "$_container_security_policy_image" \
+    nscell-ci-container-security-policy-probe netlink-diag-module-autoload-deny
+  __assert_bpf_module_audit "$_log_start" deny net-pf-16-proto-4-type-16
+  if lsmod | grep -q '^netlink_diag '; then
+    echo "denied same-prefix module autoload unexpectedly loaded netlink_diag" >&2
+    exit 1
+  fi
 
   __cleanup
   trap - EXIT

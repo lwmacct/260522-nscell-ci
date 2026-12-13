@@ -443,6 +443,37 @@ __check_veth_module_autoload_allow() {
 	echo "veth-module-autoload-allow-ok"
 }
 
+__check_unix_diag_module_autoload_allow() {
+	ss -lxH >/dev/null
+	echo "unix-diag-module-autoload-allow-ok"
+}
+
+__check_netlink_diag_module_autoload_deny() {
+	python3 - <<'PY'
+import socket
+import struct
+
+NETLINK_SOCK_DIAG = 4
+SOCK_DIAG_BY_FAMILY = 20
+NLM_F_REQUEST = 0x1
+NLM_F_DUMP = 0x300
+AF_NETLINK = 16
+
+payload = struct.pack("=BBHIIII", AF_NETLINK, 0, 0, 0, 0, 0, 0)
+header = struct.pack("=IHHII", 16 + len(payload), SOCK_DIAG_BY_FAMILY, NLM_F_REQUEST | NLM_F_DUMP, 1, 0)
+sock = socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, NETLINK_SOCK_DIAG)
+try:
+    sock.settimeout(2.0)
+    sock.sendto(header + payload, (0, 0))
+    try:
+        sock.recv(4096)
+    except OSError:
+        pass
+finally:
+    sock.close()
+PY
+}
+
 __check_audit_log_flood() {
 	python3 - <<'PY'
 import ctypes
@@ -573,6 +604,12 @@ __main() {
 		veth-module-autoload-allow)
 			__check_veth_module_autoload_allow
 			;;
+		unix-diag-module-autoload-allow)
+			__check_unix_diag_module_autoload_allow
+			;;
+		netlink-diag-module-autoload-deny)
+			__check_netlink_diag_module_autoload_deny
+			;;
 		audit-log-flood)
 			__check_audit_log_flood
 			;;
@@ -583,7 +620,7 @@ __main() {
 			__check_process_identity_isolation
 			;;
 		*)
-			echo "usage: $0 {cgroup-delegation|privileged-resource-negative-policy|cgroup-subtree-mount-policy|kernel-interface-file-policy|cgroup-subtree-kernel-interface-file-policy|xattr-negative-policy|xattr-trusted-overlay-policy|xattr-selinux-label-policy|proc-sys-policy|sys-module-policy|host-fingerprint-policy|module-autoload-deny|veth-module-autoload-allow|audit-log-flood|control-plane-isolation|process-identity-isolation}" >&2
+			echo "usage: $0 {cgroup-delegation|privileged-resource-negative-policy|cgroup-subtree-mount-policy|kernel-interface-file-policy|cgroup-subtree-kernel-interface-file-policy|xattr-negative-policy|xattr-trusted-overlay-policy|xattr-selinux-label-policy|proc-sys-policy|sys-module-policy|host-fingerprint-policy|module-autoload-deny|veth-module-autoload-allow|unix-diag-module-autoload-allow|netlink-diag-module-autoload-deny|audit-log-flood|control-plane-isolation|process-identity-isolation}" >&2
 			exit 2
 			;;
 	esac
