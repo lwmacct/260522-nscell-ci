@@ -491,6 +491,55 @@ if denied != 1000:
 PY
 }
 
+__check_seccomp_filter_shape() {
+	# The runtime installs one merged cBPF filter (allow/errno/notify in a
+	# single program). A second stacked filter would mean the old
+	# SeccompNotif + policy split came back.
+	_filters="$(awk '$1 == "Seccomp_filters:" { print $2 }' /proc/self/status)"
+	if [ "$_filters" != "1" ]; then
+		echo "expected exactly 1 seccomp filter, got ${_filters:-none}" >&2
+		exit 1
+	fi
+
+	python3 - <<'PY'
+import ctypes
+import os
+import platform
+import signal
+import sys
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+# Native syscall still works under the merged filter.
+if libc.syscall(ctypes.c_long(39)) <= 0:  # getpid
+    raise SystemExit("native getpid failed under the merged seccomp filter")
+
+if platform.machine() != "x86_64":
+    print("seccomp-filter-shape-ok filters=1 x32=not-applicable")
+    raise SystemExit(0)
+
+# x32 syscall numbers share AUDIT_ARCH_X86_64 with bit 30 set. The 64-bit-only
+# filter must reject them before the syscall dispatch, killing the caller with
+# SIGSYS (SECCOMP_RET_KILL_PROCESS).
+X32_SYSCALL_BIT = 0x40000000
+pid = os.fork()
+if pid == 0:
+    libc.syscall(ctypes.c_long(X32_SYSCALL_BIT | 39))  # getpid | x32 bit
+    os._exit(0)
+
+_, status = os.waitpid(pid, 0)
+if os.WIFEXITED(status):
+    raise SystemExit(
+        f"x32 syscall number was not rejected: child exited {os.WEXITSTATUS(status)}"
+    )
+if not os.WIFSIGNALED(status) or os.WTERMSIG(status) != signal.SIGSYS:
+    raise SystemExit(
+        f"x32 syscall number was not killed with SIGSYS: status={status:#x}"
+    )
+print("seccomp-filter-shape-ok filters=1 x32=sigsys")
+PY
+}
+
 __check_control_plane_isolation() {
 	for _path in /run/nscell/daemon.sock /run/nscell/capabilities; do
 		if [ -e "$_path" ] || [ -L "$_path" ]; then
@@ -616,11 +665,14 @@ __main() {
 		control-plane-isolation)
 			__check_control_plane_isolation
 			;;
+		seccomp-filter-shape)
+			__check_seccomp_filter_shape
+			;;
 		process-identity-isolation)
 			__check_process_identity_isolation
 			;;
 		*)
-			echo "usage: $0 {cgroup-delegation|privileged-resource-negative-policy|cgroup-subtree-mount-policy|kernel-interface-file-policy|cgroup-subtree-kernel-interface-file-policy|xattr-negative-policy|xattr-trusted-overlay-policy|xattr-selinux-label-policy|proc-sys-policy|sys-module-policy|host-fingerprint-policy|module-autoload-deny|veth-module-autoload-allow|unix-diag-module-autoload-allow|netlink-diag-module-autoload-deny|audit-log-flood|control-plane-isolation|process-identity-isolation}" >&2
+			echo "usage: $0 {cgroup-delegation|privileged-resource-negative-policy|cgroup-subtree-mount-policy|kernel-interface-file-policy|cgroup-subtree-kernel-interface-file-policy|xattr-negative-policy|xattr-trusted-overlay-policy|xattr-selinux-label-policy|proc-sys-policy|sys-module-policy|host-fingerprint-policy|module-autoload-deny|veth-module-autoload-allow|unix-diag-module-autoload-allow|netlink-diag-module-autoload-deny|audit-log-flood|control-plane-isolation|process-identity-isolation|seccomp-filter-shape}" >&2
 			exit 2
 			;;
 	esac

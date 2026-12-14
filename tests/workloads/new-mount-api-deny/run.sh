@@ -354,6 +354,91 @@ future_request_result = libc.syscall(
 if future_request_result != -1 or ctypes.get_errno() != 22:
     raise SystemExit("statmount accepted a future request size")
 
+# STATMOUNT_BY_FD: the daemon must answer a same-namespace mount fd, and the
+# internally requested STATMOUNT_MNT_NS_ID (used for the isolation check) must
+# never leak into the caller's answered mask.
+STATMOUNT_BY_FD = 1
+STATMOUNT_MNT_NS_ID = 1 << 6
+by_fd_param = 0x3F  # SB_BASIC..FSType, without MNT_NS_ID and MNT_OPTS
+by_fd_fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+try:
+    by_fd_buffer = ctypes.create_string_buffer(4096)
+    ctypes.set_errno(0)
+    by_fd_request = struct.pack("=IIQQQ", 32, by_fd_fd, 0, by_fd_param, 0)
+    by_fd_result = libc.syscall(
+        ctypes.c_long(syscalls["statmount"]),
+        by_fd_request,
+        by_fd_buffer,
+        ctypes.c_size_t(len(by_fd_buffer)),
+        ctypes.c_uint(STATMOUNT_BY_FD),
+    )
+    if by_fd_result == -1:
+        raise SystemExit(
+            f"statmount(STATMOUNT_BY_FD) on a same-namespace fd failed: errno={ctypes.get_errno()}"
+        )
+    _, _, by_fd_answered = struct.unpack_from("=IIQ", by_fd_buffer.raw, 0)
+    if by_fd_answered & STATMOUNT_MNT_NS_ID:
+        raise SystemExit(
+            f"statmount(STATMOUNT_BY_FD) leaked unrequested STATMOUNT_MNT_NS_ID: mask={by_fd_answered:#x}"
+        )
+    if by_fd_answered != by_fd_param:
+        raise SystemExit(
+            f"statmount(STATMOUNT_BY_FD) answered unexpected mask: {by_fd_answered:#x}, want {by_fd_param:#x}"
+        )
+finally:
+    os.close(by_fd_fd)
+
+# A VER0 (24-byte) mnt_id_req ending exactly at a page boundary must decode
+# without the mediator reading the trailing 8 bytes (which would EFAULT).
+page_size = os.sysconf("SC_PAGESIZE")
+libc.mmap.restype = ctypes.c_void_p
+libc.mmap.argtypes = [
+    ctypes.c_void_p,
+    ctypes.c_size_t,
+    ctypes.c_int,
+    ctypes.c_int,
+    ctypes.c_int,
+    ctypes.c_long,
+]
+libc.mprotect.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
+libc.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+two_pages = libc.mmap(
+    None,
+    page_size * 2,
+    0x1 | 0x2,  # PROT_READ | PROT_WRITE
+    0x02 | 0x20,  # MAP_PRIVATE | MAP_ANONYMOUS
+    -1,
+    0,
+)
+if not two_pages or two_pages == (1 << 64) - 1:
+    raise SystemExit(f"mmap for VER0 page-end test failed: errno={ctypes.get_errno()}")
+try:
+    if libc.mprotect(two_pages + page_size, page_size, 0) != 0:
+        raise SystemExit(f"mprotect for VER0 page-end test failed: errno={ctypes.get_errno()}")
+    ver0_addr = two_pages + page_size - 24
+    ctypes.memmove(ver0_addr, struct.pack("=IIQQ", 24, 0, ids[0], by_fd_param), 24)
+
+    ver0_buffer = ctypes.create_string_buffer(4096)
+    ctypes.set_errno(0)
+    ver0_result = libc.syscall(
+        ctypes.c_long(syscalls["statmount"]),
+        ctypes.c_void_p(ver0_addr),
+        ver0_buffer,
+        ctypes.c_size_t(len(ver0_buffer)),
+        ctypes.c_uint(0),
+    )
+    if ver0_result == -1:
+        raise SystemExit(
+            f"statmount rejected a VER0 request ending at a page boundary: errno={ctypes.get_errno()}"
+        )
+    _, _, ver0_answered = struct.unpack_from("=IIQ", ver0_buffer.raw, 0)
+    if ver0_answered & STATMOUNT_MNT_NS_ID:
+        raise SystemExit(
+            f"VER0 statmount leaked unrequested STATMOUNT_MNT_NS_ID: mask={ver0_answered:#x}"
+        )
+finally:
+    libc.munmap(two_pages, page_size * 2)
+
 
 def setattr_result(fd, flags, attr):
     return libc.syscall(

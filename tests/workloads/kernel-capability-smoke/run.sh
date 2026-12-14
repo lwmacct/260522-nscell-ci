@@ -54,7 +54,12 @@ __require_kernel_interfaces() {
       .version == 4 and
       .capabilities.fuse == true and
       .capabilities.fusePassthrough == true and
+      .capabilities.idmapMount == true and
+      .capabilities.overlayfsOnIdmapMount == true and
+      (.probes | length == 6) and
       ([.probes[].id] | index("fuse-passthrough") != null)
+      and ([.probes[].id] | index("idmap-mount") != null)
+      and ([.probes[].id] | index("overlayfs-on-idmap-mount") != null)
     ' >/dev/null
 }
 

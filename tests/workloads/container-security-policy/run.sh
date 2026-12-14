@@ -985,6 +985,8 @@ __run_system_container() {
 
   __log "checking process identity and namespace isolation in ${_name}"
   __check_process_identity_isolation "$_name"
+  __log "checking merged seccomp filter shape in ${_name}"
+  __run_probe "$_name" seccomp-filter-shape
   __check_devices "$_name"
   __log "checking host control-plane isolation in ${_name}"
   __run_probe "$_name" control-plane-isolation
