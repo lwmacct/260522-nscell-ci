@@ -177,6 +177,154 @@ __check_cgroup_subtree_kernel_interface_files() {
 	echo "cgroup-subtree-kernel-interface-file-policy-ok"
 }
 
+__check_xattrat_mediation() {
+	python3 - <<'PY'
+import ctypes
+import errno
+import os
+import shutil
+import sys
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+SYS_SETXATTRAT = 463
+SYS_GETXATTRAT = 464
+SYS_LISTXATTRAT = 465
+SYS_REMOVEXATTRAT = 466
+AT_EMPTY_PATH = 0x1000
+XATTR_ARGS_SIZE = 16
+
+if os.uname().machine != "x86_64":
+	raise SystemExit(f"xattrat mediation probe requires x86_64, got {os.uname().machine}")
+
+
+class XattrArgs(ctypes.Structure):
+	_fields_ = [
+		("value", ctypes.c_uint64),
+		("size", ctypes.c_uint32),
+		("flags", ctypes.c_uint32),
+	]
+
+
+base = f"/var/lib/docker/overlay2/nscell-ci-xattrat-{os.getpid()}"
+diff = os.path.join(base, "diff")
+name = b"trusted.overlay.origin"
+denied = b"user.nscell_ci_xattrat_denied"
+value = b"xattrat"
+
+
+def syscall(number, *args):
+	ctypes.set_errno(0)
+	result = libc.syscall(ctypes.c_long(number), *args)
+	if result == -1:
+		error = ctypes.get_errno()
+		raise OSError(error, os.strerror(error))
+	return result
+
+
+def at_flags(path):
+	return ctypes.c_uint(AT_EMPTY_PATH if path == b"" else 0)
+
+
+def setxattrat(dirfd, path, attr, data):
+	buf = ctypes.create_string_buffer(data)
+	args = XattrArgs(ctypes.cast(buf, ctypes.c_void_p).value, len(data), 0)
+	return syscall(
+		SYS_SETXATTRAT,
+		ctypes.c_int(dirfd),
+		path,
+		at_flags(path),
+		attr,
+		ctypes.byref(args),
+		ctypes.c_size_t(XATTR_ARGS_SIZE),
+	)
+
+
+def getxattrat(dirfd, path, attr, size):
+	buf = ctypes.create_string_buffer(size)
+	args = XattrArgs(ctypes.cast(buf, ctypes.c_void_p).value, size, 0)
+	n = syscall(
+		SYS_GETXATTRAT,
+		ctypes.c_int(dirfd),
+		path,
+		at_flags(path),
+		attr,
+		ctypes.byref(args),
+		ctypes.c_size_t(XATTR_ARGS_SIZE),
+	)
+	return buf.raw[:n]
+
+
+def listxattrat(dirfd, path, size):
+	buf = ctypes.create_string_buffer(size)
+	n = syscall(
+		SYS_LISTXATTRAT,
+		ctypes.c_int(dirfd),
+		path,
+		at_flags(path),
+		buf,
+		ctypes.c_size_t(size),
+	)
+	return buf.raw[:n]
+
+
+def removexattrat(dirfd, path, attr):
+	return syscall(
+		SYS_REMOVEXATTRAT,
+		ctypes.c_int(dirfd),
+		path,
+		at_flags(path),
+		attr,
+	)
+
+
+try:
+	os.makedirs(diff, exist_ok=True)
+	fd = os.open(diff, os.O_RDONLY | os.O_CLOEXEC)
+	try:
+		# Trusted overlay xattrs are mediated through the nsagent worker's
+		# *xattrat replay, both as a path and as an AT_EMPTY_PATH descriptor.
+		setxattrat(-100, diff.encode(), name, value)
+		if getxattrat(-100, diff.encode(), name, 64) != value:
+			raise SystemExit("getxattrat(path) did not return the value setxattrat stored")
+		setxattrat(fd, b"", name, b"fd")
+		if getxattrat(fd, b"", name, 64) != b"fd":
+			raise SystemExit("getxattrat(AT_EMPTY_PATH) did not return the fd-target value")
+		names = listxattrat(fd, b"", 512)
+		if name not in names:
+			raise SystemExit(f"listxattrat(AT_EMPTY_PATH) omitted {name!r}: {names!r}")
+		removexattrat(fd, b"", name)
+		try:
+			getxattrat(fd, b"", name, 64)
+			raise SystemExit("getxattrat still returned the attribute after removexattrat")
+		except OSError as exc:
+			if exc.errno != errno.ENODATA:
+				raise
+
+		# A non-whitelisted name is answered with CONTINUE: the kernel runs the
+		# *xattrat syscall natively under the BPF LSM hooks, which deny it with
+		# EPERM. ENOSYS here would mean the mediator still swallows the family.
+		for op, fn in (
+			("setxattrat", lambda: setxattrat(-100, diff.encode(), denied, b"blocked")),
+			("getxattrat", lambda: getxattrat(-100, diff.encode(), denied, 64)),
+			("removexattrat", lambda: removexattrat(-100, diff.encode(), denied)),
+		):
+			try:
+				fn()
+			except OSError as exc:
+				if exc.errno == errno.EPERM:
+					continue
+				raise SystemExit(f"{op} returned errno {exc.errno}, want EPERM")
+			raise SystemExit(f"{op} unexpectedly succeeded for a non-whitelisted xattr")
+	finally:
+		os.close(fd)
+finally:
+	shutil.rmtree(base, ignore_errors=True)
+
+print("xattrat-mediation-policy-ok")
+PY
+}
+
 __check_xattr_negative_policy() {
 	python3 - <<'PY'
 import errno
@@ -635,6 +783,9 @@ __main() {
 		xattr-trusted-overlay-policy)
 			__check_xattr_trusted_overlay_policy
 			;;
+		xattrat-mediation)
+			__check_xattrat_mediation
+			;;
 		xattr-selinux-label-policy)
 			__check_xattr_selinux_label_policy
 			;;
@@ -672,7 +823,7 @@ __main() {
 			__check_process_identity_isolation
 			;;
 		*)
-			echo "usage: $0 {cgroup-delegation|privileged-resource-negative-policy|cgroup-subtree-mount-policy|kernel-interface-file-policy|cgroup-subtree-kernel-interface-file-policy|xattr-negative-policy|xattr-trusted-overlay-policy|xattr-selinux-label-policy|proc-sys-policy|sys-module-policy|host-fingerprint-policy|module-autoload-deny|veth-module-autoload-allow|unix-diag-module-autoload-allow|netlink-diag-module-autoload-deny|audit-log-flood|control-plane-isolation|process-identity-isolation|seccomp-filter-shape}" >&2
+			echo "usage: $0 {cgroup-delegation|privileged-resource-negative-policy|cgroup-subtree-mount-policy|kernel-interface-file-policy|cgroup-subtree-kernel-interface-file-policy|xattr-negative-policy|xattr-trusted-overlay-policy|xattrat-mediation|xattr-selinux-label-policy|proc-sys-policy|sys-module-policy|host-fingerprint-policy|module-autoload-deny|veth-module-autoload-allow|unix-diag-module-autoload-allow|netlink-diag-module-autoload-deny|audit-log-flood|control-plane-isolation|process-identity-isolation|seccomp-filter-shape}" >&2
 			exit 2
 			;;
 	esac

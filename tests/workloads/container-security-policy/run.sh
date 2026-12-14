@@ -1024,6 +1024,8 @@ __run_system_container() {
   _getxattr_before="$(__allow_counter getxattr || printf '0')"
   __run_probe "$_name" xattr-trusted-overlay-policy
   __assert_xattr_trusted_overlay_audits "$_setxattr_before" "$_getxattr_before"
+  __log "checking Linux 6.13 *xattrat mediation in ${_name}"
+  __run_probe "$_name" xattrat-mediation
   __check_proc_sys "$_name"
   __check_host_fingerprint "$_name"
   __log "checking sys module security policy for ${_name}"
