@@ -102,6 +102,7 @@ numbers = {
         "mount_setattr": 442,
         "statmount": 457,
         "listmount": 458,
+        "open_tree_attr": 467,
     },
     "aarch64": {
         "open_tree": 428,
@@ -113,6 +114,7 @@ numbers = {
         "mount_setattr": 442,
         "statmount": 457,
         "listmount": 458,
+        "open_tree_attr": 467,
     },
 }
 machine = platform.machine()
@@ -194,6 +196,7 @@ numbers = {
         "mount_setattr": 442,
         "statmount": 457,
         "listmount": 458,
+        "open_tree_attr": 467,
     },
     "aarch64": {
         "open_tree": 428,
@@ -205,6 +208,7 @@ numbers = {
         "mount_setattr": 442,
         "statmount": 457,
         "listmount": 458,
+        "open_tree_attr": 467,
     },
 }
 syscalls = numbers.get(platform.machine())
@@ -464,6 +468,56 @@ if denied_result != -1 or ctypes.get_errno() != 1:
         file=sys.stderr,
     )
     raise SystemExit(1)
+
+rdonly_attr = struct.pack("=QQQQ", 0x1, 0, 0, 0)
+ctypes.set_errno(0)
+denied_attr_result = libc.syscall(
+    ctypes.c_long(syscalls["open_tree_attr"]),
+    ctypes.c_int(-100),
+    ctypes.c_char_p(b"/etc"),
+    ctypes.c_uint(0x88001),
+    ctypes.c_char_p(rdonly_attr),
+    ctypes.c_size_t(len(rdonly_attr)),
+)
+if denied_attr_result != -1 or ctypes.get_errno() != 1:
+    print(
+        f"unauthorized open_tree_attr: result={denied_attr_result} errno={ctypes.get_errno()}",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+
+idmap_attr = struct.pack("=QQQQ", 0x100000, 0, 0, 1)
+ctypes.set_errno(0)
+unsafe_open_tree_attr = libc.syscall(
+    ctypes.c_long(syscalls["open_tree_attr"]),
+    ctypes.c_int(-100),
+    ctypes.c_char_p(path.encode()),
+    ctypes.c_uint(0x88001),
+    ctypes.c_char_p(idmap_attr),
+    ctypes.c_size_t(len(idmap_attr)),
+)
+if unsafe_open_tree_attr != -1 or ctypes.get_errno() != 1:
+    print(
+        f"unsafe open_tree_attr idmap: result={unsafe_open_tree_attr} errno={ctypes.get_errno()}",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+
+ctypes.set_errno(0)
+attr_fd = libc.syscall(
+    ctypes.c_long(syscalls["open_tree_attr"]),
+    ctypes.c_int(-100),
+    ctypes.c_char_p(path.encode()),
+    ctypes.c_uint(0x88001),
+    ctypes.c_char_p(rdonly_attr),
+    ctypes.c_size_t(len(rdonly_attr)),
+)
+if attr_fd == -1:
+    print(f"authorized open_tree_attr failed: errno={ctypes.get_errno()}", file=sys.stderr)
+    raise SystemExit(1)
+if not stat.S_ISSOCK(os.fstat(attr_fd).st_mode):
+    raise SystemExit("authorized open_tree_attr exposed a non-proxy descriptor")
+os.close(attr_fd)
 
 ctypes.set_errno(0)
 result = libc.syscall(
