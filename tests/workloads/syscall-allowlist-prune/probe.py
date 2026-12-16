@@ -82,7 +82,8 @@ def main():
     close_fd("creat", fd)
     os.unlink(creat_path)
 
-    expect_refused("epoll_create", 213, ctypes.c_int(1))
+    fd = expect_ok("epoll_create", syscall(213, ctypes.c_int(1)))
+    close_fd("epoll_create", fd)
     expect_refused(
         "epoll_ctl_old",
         214,
