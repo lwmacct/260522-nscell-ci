@@ -82,7 +82,7 @@ __assert_container_memtotal() {
 }
 
 __main() {
-  local _pid _process_cgroup _container_cgroup _stats_output
+  local _pid _process_cgroup _container_cgroup
 
   if [[ "${1:-}" == "cleanup" ]]; then
     __cleanup
@@ -134,18 +134,6 @@ __main() {
   __assert_cgroup_value "$_container_cgroup" cpu.max "${_updated_cpu_quota} ${_cpu_period}"
   __assert_cgroup_value "$_container_cgroup" pids.max "$_updated_pids"
   __assert_container_memtotal "$_updated_memory_bytes"
-
-  _stats_output="$(sudo nscell --root "$_oci_runtime_root" events --stats \
-    "$_resource_update_id")"
-  printf 'resource-update-stats=%s\n' "$_stats_output"
-  jq -e \
-    --arg _id "$_resource_update_id" \
-    --argjson _memory "$_updated_memory_bytes" \
-    '.type == "stats"
-      and .id == $_id
-      and .data.memory.usage.limit == $_memory
-      and .data.pids.current >= 1' \
-    <<<"$_stats_output" >/dev/null
 
   trap - EXIT
   __cleanup

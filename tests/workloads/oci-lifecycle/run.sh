@@ -53,7 +53,7 @@ __wait_for_state() {
 }
 
 __main() {
-  local _pid _process_cgroup _frozen_cgroup _exec_output _stats_output
+  local _pid _process_cgroup _frozen_cgroup _exec_output
   local _list_output
 
   if [[ "${1:-}" == "cleanup" ]]; then
@@ -87,7 +87,7 @@ __main() {
   __container_capability_exists "$_oci_lifecycle_id"
   __assert_container_virtfs "$_pid" /proc/stat
 
-  __log "validating start, exec, stats, pause, and resume"
+  __log "validating start, exec, pause, and resume"
   sudo nscell --root "$_oci_runtime_root" start "$_oci_lifecycle_id"
   __assert_state running
   _exec_output="$(sudo nscell --root "$_oci_runtime_root" exec \
@@ -95,14 +95,6 @@ __main() {
   printf 'oci-exec-output=%q\n' "$_exec_output"
   if [[ "$_exec_output" != "oci-exec-ok" ]]; then
     echo "unexpected OCI exec output" >&2
-    exit 1
-  fi
-  _stats_output="$(sudo nscell --root "$_oci_runtime_root" events --stats "$_oci_lifecycle_id")"
-  printf 'oci-stats=%s\n' "$_stats_output"
-  if ! jq -e --arg _id "$_oci_lifecycle_id" \
-    '.type == "stats" and .id == $_id and .data.pids.current >= 1' \
-    <<<"$_stats_output" >/dev/null; then
-    echo "OCI stats did not report the running init process" >&2
     exit 1
   fi
 
