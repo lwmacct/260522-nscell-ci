@@ -1,6 +1,23 @@
 #!/bin/sh
 set -eu
 
+__write_cgroup_procs() {
+	_path="$1"
+	_pid="$2"
+	python3 - "$_path" "$_pid" <<'PY'
+import os
+import sys
+
+path = sys.argv[1]
+pid = sys.argv[2]
+fd = os.open(path, os.O_WRONLY | os.O_CLOEXEC)
+try:
+    os.write(fd, f"{pid}\n".encode())
+finally:
+    os.close(fd)
+PY
+}
+
 __check_cgroup() {
 	if ! awk '$5 == "/sys/fs/cgroup" {
 		for (i = 1; i <= NF; i++) {
@@ -72,9 +89,9 @@ __check_resources() {
 __check_cgroup_subtree_mount_policy() {
 	_base="/tmp/nscell-ci-cgroup-subtree-$$"
 	_leaf="/sys/fs/cgroup/nscell-ci-bpf-subtree-$$"
-	trap 'printf "%s\n" "$$" >/sys/fs/cgroup/cgroup.procs 2>/dev/null || true; umount "$_base"/unsafe-* 2>/dev/null || true; rmdir "$_leaf" 2>/dev/null || true; rm -rf "$_base"' EXIT
+	trap '__write_cgroup_procs /sys/fs/cgroup/init.scope/cgroup.procs "$$" 2>/dev/null || true; umount "$_base"/unsafe-* 2>/dev/null || true; rmdir "$_leaf" 2>/dev/null || true; rm -rf "$_base"' EXIT
 	mkdir -p "$_base" "$_leaf"
-	printf '%s\n' "$$" >"$_leaf/cgroup.procs"
+	__write_cgroup_procs "$_leaf/cgroup.procs" "$$"
 
 	for _fs in securityfs debugfs tracefs configfs; do
 		_target="$_base/unsafe-$_fs"
@@ -170,9 +187,9 @@ __check_kernel_interface_files() {
 
 __check_cgroup_subtree_kernel_interface_files() {
 	_leaf="/sys/fs/cgroup/nscell-ci-bpf-file-subtree-$$"
-	trap 'printf "%s\n" "$$" >/sys/fs/cgroup/cgroup.procs 2>/dev/null || true; rmdir "$_leaf" 2>/dev/null || true' EXIT
+	trap '__write_cgroup_procs /sys/fs/cgroup/init.scope/cgroup.procs "$$" 2>/dev/null || true; rmdir "$_leaf" 2>/dev/null || true' EXIT
 	mkdir -p "$_leaf"
-	printf '%s\n' "$$" >"$_leaf/cgroup.procs"
+	__write_cgroup_procs "$_leaf/cgroup.procs" "$$"
 	__check_kernel_interface_files
 	echo "cgroup-subtree-kernel-interface-file-policy-ok"
 }
