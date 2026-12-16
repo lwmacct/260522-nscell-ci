@@ -103,6 +103,54 @@ if result != -1 or error != errno.EPERM:
 PY
 }
 
+__check_device_policy() {
+	python3 - <<'PY'
+import errno
+import os
+import stat
+
+def unlink_quiet(path):
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+pid = os.getpid()
+allowed_path = f"/tmp/nscell-ci-device-allowed-{pid}"
+denied_path = f"/tmp/nscell-ci-device-denied-{pid}"
+for path in (allowed_path, denied_path):
+    unlink_quiet(path)
+
+try:
+    try:
+        os.mknod(allowed_path, stat.S_IFCHR | 0o600, os.makedev(1, 3))
+        fd = os.open(allowed_path, os.O_RDWR | os.O_CLOEXEC)
+        os.close(fd)
+    except OSError as exc:
+        raise SystemExit(f"allowed character device 1:3 failed: {exc}")
+
+    try:
+        os.mknod(denied_path, stat.S_IFCHR | 0o600, os.makedev(1, 11))
+    except OSError as exc:
+        if exc.errno != errno.EPERM:
+            raise SystemExit(f"disallowed character device 1:11 mknod: {exc}, want EPERM")
+    else:
+        try:
+            fd = os.open(denied_path, os.O_RDONLY | os.O_CLOEXEC)
+        except OSError as exc:
+            if exc.errno != errno.EPERM:
+                raise SystemExit(f"disallowed character device 1:11 open: {exc}, want EPERM")
+        else:
+            os.close(fd)
+            raise SystemExit("disallowed character device 1:11 was accessible")
+
+    print("device-cgroup-policy-ok allowed=char:1:3 denied=char:1:11")
+finally:
+    for path in (allowed_path, denied_path):
+        unlink_quiet(path)
+PY
+}
+
 __expect_eperm_path() {
 	_path="$1"
 	_marker="$2"
@@ -768,6 +816,9 @@ __main() {
 		privileged-resource-negative-policy)
 			__check_resources
 			;;
+		device-policy)
+			__check_device_policy
+			;;
 		cgroup-subtree-mount-policy)
 			__check_cgroup_subtree_mount_policy
 			;;
@@ -823,7 +874,7 @@ __main() {
 			__check_process_identity_isolation
 			;;
 		*)
-			echo "usage: $0 {cgroup-delegation|privileged-resource-negative-policy|cgroup-subtree-mount-policy|kernel-interface-file-policy|cgroup-subtree-kernel-interface-file-policy|xattr-negative-policy|xattr-trusted-overlay-policy|xattrat-mediation|xattr-selinux-label-policy|proc-sys-policy|sys-module-policy|host-fingerprint-policy|module-autoload-deny|veth-module-autoload-allow|unix-diag-module-autoload-allow|netlink-diag-module-autoload-deny|audit-log-flood|control-plane-isolation|process-identity-isolation|seccomp-filter-shape}" >&2
+			echo "usage: $0 {cgroup-delegation|privileged-resource-negative-policy|device-policy|cgroup-subtree-mount-policy|kernel-interface-file-policy|cgroup-subtree-kernel-interface-file-policy|xattr-negative-policy|xattr-trusted-overlay-policy|xattrat-mediation|xattr-selinux-label-policy|proc-sys-policy|sys-module-policy|host-fingerprint-policy|module-autoload-deny|veth-module-autoload-allow|unix-diag-module-autoload-allow|netlink-diag-module-autoload-deny|audit-log-flood|control-plane-isolation|process-identity-isolation|seccomp-filter-shape}" >&2
 			exit 2
 			;;
 	esac

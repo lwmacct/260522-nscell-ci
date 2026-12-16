@@ -29,40 +29,11 @@ __require_bpf_lsm() {
   exit 1
 }
 
-__state_json() {
-  local _name="$1"
-  local _cid _runtime_root
-  local -a _runtime_roots=(
-    /run/nscell/runtime
-  )
-
-  _cid="$(docker inspect "$_name" --format '{{.Id}}')"
-  for _runtime_root in "${_runtime_roots[@]}"; do
-    if sudo test -f "${_runtime_root}/${_cid}/state.json"; then
-      sudo nscell --root "$_runtime_root" state "$_cid"
-      return
-    fi
-  done
-  echo "failed to locate nscell state.json for ${_name} (${_cid})" >&2
-  exit 1
-}
-
 __check_devices() {
   local _name="$1"
-  local _state_json
 
-  __log "checking cgroup device policy diagnostics for ${_name}"
-  _state_json="$(__state_json "$_name")"
-  if ! grep -q '"cgroup_device_policy": {' <<<"$_state_json"; then
-    echo "nscell state did not expose cgroup_device_policy for ${_name}" >&2
-    printf '%s\n' "$_state_json" >&2
-    exit 1
-  fi
-  if ! grep -Eq '"(systemd_device_configured|ebpf_device_filter_configured)": true' <<<"$_state_json"; then
-    echo "cgroup_device_policy did not report an active systemd or eBPF device policy for ${_name}" >&2
-    printf '%s\n' "$_state_json" >&2
-    exit 1
-  fi
+  __log "checking cgroup device policy enforcement for ${_name}"
+  __run_probe "$_name" device-policy
   echo "cgroup-device-policy-ok ${_name}"
 }
 
