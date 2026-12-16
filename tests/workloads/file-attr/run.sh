@@ -35,7 +35,7 @@ __main() {
   __build_ci_image "$_file_attr_image" "${_workload_dir}/workloads/file-attr" --build-arg "BASE_IMAGE=${_file_attr_base_image}"
 
   _before_gate="$(__file_attr_gate_count)"
-  _before_log="$(sudo wc -l < "$_daemon_log")"
+  _before_log="$(sudo cat "$_daemon_log" | wc -l)"
 
   __log "running file_getattr/file_setattr syscall and ioctl validation"
   docker run --rm \
