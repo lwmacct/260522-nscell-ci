@@ -50,16 +50,9 @@ __remove_oci_bundle() {
 
 __container_capability_exists() {
   local _id="$1"
+  local _anchor="${_oci_runtime_root:-/run/nscell/runtime}/${_id}/anchor.json"
 
-  sudo test -d /run/nscell/capabilities || return 1
-  sudo find /run/nscell/capabilities \
-    -mindepth 2 \
-    -maxdepth 2 \
-    -type f \
-    -name "${_id}.cap" \
-    -print \
-    -quit |
-    grep -q .
+  sudo test -f "$_anchor"
 }
 
 __assert_container_virtfs() {

@@ -19,7 +19,6 @@ source "${_workload_dir}/library/images.sh"
 # move runtime state outside the root scanned by the fail-stop reaper.
 _shim_runtime_root="${NSCELL_CI_SHIM_RUNTIME_ROOT:-/var/run/docker/runtime-runc/moby}"
 _fixed_runtime_root="${NSCELL_CI_OCI_RUNTIME_ROOT:-/run/nscell/runtime}"
-_capability_root="${NSCELL_CI_CAPABILITY_ROOT:-/run/nscell/capabilities}"
 _daemon_log_offset=0
 
 __cleanup() {
@@ -159,8 +158,8 @@ __main() {
     echo "temporary Docker rootfs is missing while the container runs" >&2
     return 1
   }
-  if [[ "$(sudo find "$_capability_root" -type f -name "${_container_id}.cap" | wc -l)" != 1 ]]; then
-    echo "active container must own exactly one capability file" >&2
+  if ! sudo test -f "${_fixed_runtime_root}/${_container_id}/anchor.json"; then
+    echo "active container must own one persistent anchor" >&2
     return 1
   fi
 
@@ -230,8 +229,8 @@ __main() {
     echo "deleted Docker container survived identity garbage collection" >&2
     return 1
   fi
-  if sudo test -e "$_capability_root"; then
-    echo "idle daemon retained capability state" >&2
+  if sudo find "$_fixed_runtime_root" -type f -name anchor.json -print -quit | grep -q .; then
+    echo "idle daemon retained container anchors" >&2
     return 1
   fi
 
