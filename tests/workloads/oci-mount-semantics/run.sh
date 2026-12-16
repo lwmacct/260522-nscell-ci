@@ -36,13 +36,13 @@ __prepare_rootfs() {
     "${_root}/overlay-lower" \
     "${_root}/overlay-upper" \
     "${_root}/overlay-work/work" \
-    "${_rootfs}/copyup" \
-    "${_rootfs}/readonly-copyup" \
+    "${_rootfs}/tmpfs" \
+    "${_rootfs}/readonly-tmpfs" \
     "${_rootfs}/run" \
     "${_rootfs}/mnt" \
     "${_rootfs}/shm-target"
-  printf '%s\n' seed | sudo tee "${_rootfs}/copyup/seed" >/dev/null
-  printf '%s\n' readonly-seed | sudo tee "${_rootfs}/readonly-copyup/seed" >/dev/null
+  printf '%s\n' seed | sudo tee "${_rootfs}/tmpfs/seed" >/dev/null
+  printf '%s\n' readonly-seed | sudo tee "${_rootfs}/readonly-tmpfs/seed" >/dev/null
   printf '%s\n' lower-file | sudo tee "${_root}/overlay-lower/lower-file" >/dev/null
   printf '%s\n' bind-base | sudo tee "${_root}/bind-base/bind-base-file" >/dev/null
   printf '%s\n' bind-external | sudo tee "${_root}/bind-external/bind-external-file" >/dev/null
@@ -65,16 +65,16 @@ __configure_mounts() {
     --arg _bind_under "${_root}/bind-under" \
     '.mounts += [
       {
-        destination: "/copyup",
+        destination: "/tmpfs",
         type: "tmpfs",
         source: "tmpfs",
-        options: ["nosuid", "nodev", "mode=1777", "size=65536k", "tmpcopyup"]
+        options: ["nosuid", "nodev", "mode=1777", "size=65536k"]
       },
       {
-        destination: "/readonly-copyup",
+        destination: "/readonly-tmpfs",
         type: "tmpfs",
         source: "tmpfs",
-        options: ["nosuid", "nodev", "mode=1777", "size=65536k", "tmpcopyup", "ro"]
+        options: ["nosuid", "nodev", "mode=1777", "size=65536k", "ro"]
       },
       {
         destination: "/readonly-overlay",
@@ -158,20 +158,20 @@ __assert_mountpoint /sys/fs/cgroup
 test -r /sys/fs/cgroup/cgroup.controllers
 __assert_mount /dev tmpfs
 __assert_mount /dev/mqueue mqueue
-__assert_mount /copyup tmpfs
-__assert_mount /readonly-copyup tmpfs
-__assert_readonly /readonly-copyup
+__assert_mount /tmpfs tmpfs
+__assert_mount /readonly-tmpfs tmpfs
+__assert_readonly /readonly-tmpfs
 __assert_mount /readonly-overlay overlay
 __assert_readonly /readonly-overlay
 
-[ "$(cat /copyup/seed)" = seed ]
-printf runtime > /copyup/runtime
-[ "$(cat /readonly-copyup/seed)" = readonly-seed ]
-if echo rejected > /readonly-copyup/rejected 2>/dev/null; then
-  echo "readonly tmpcopyup accepted a write" >&2
+[ ! -e /tmpfs/seed ]
+printf runtime > /tmpfs/runtime
+[ ! -e /readonly-tmpfs/seed ]
+if echo rejected > /readonly-tmpfs/rejected 2>/dev/null; then
+  echo "readonly tmpfs accepted a write" >&2
   exit 1
 fi
-[ ! -e /readonly-copyup/rejected ]
+[ ! -e /readonly-tmpfs/rejected ]
 [ "$(cat /readonly-overlay/lower-file)" = lower-file ]
 if echo rejected > /readonly-overlay/rejected 2>/dev/null; then
   echo "readonly overlay accepted a write" >&2
@@ -247,12 +247,20 @@ __main() {
     echo "unexpected OCI mount probe output" >&2
     exit 1
   fi
-  if sudo test -e "${_bundle}/rootfs/copyup/runtime"; then
-    echo "tmpcopyup write leaked into the original rootfs directory" >&2
+  if ! sudo test -e "${_bundle}/rootfs/tmpfs/seed"; then
+    echo "tmpfs mount removed the original rootfs seed" >&2
     exit 1
   fi
-  if sudo test -e "${_bundle}/rootfs/readonly-copyup/rejected"; then
-    echo "readonly tmpcopyup write leaked into the original rootfs directory" >&2
+  if sudo test -e "${_bundle}/rootfs/tmpfs/runtime"; then
+    echo "tmpfs write leaked into the original rootfs directory" >&2
+    exit 1
+  fi
+  if ! sudo test -e "${_bundle}/rootfs/readonly-tmpfs/seed"; then
+    echo "readonly tmpfs mount removed the original rootfs seed" >&2
+    exit 1
+  fi
+  if sudo test -e "${_bundle}/rootfs/readonly-tmpfs/rejected"; then
+    echo "readonly tmpfs write leaked into the original rootfs directory" >&2
     exit 1
   fi
 
