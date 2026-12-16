@@ -87,6 +87,10 @@ _procfs_memory_swap_bytes="${NSCELL_CI_PROCFS_MEMORY_SWAP_BYTES:-268435456}"
 _procfs_memory_overflow_alloc_bytes="${NSCELL_CI_PROCFS_MEMORY_OVERFLOW_ALLOC_BYTES:-268435456}"
 _procfs_memory_swap_exercise_alloc_bytes="${NSCELL_CI_PROCFS_MEMORY_SWAP_EXERCISE_ALLOC_BYTES:-201326592}"
 
+_file_attr_name="${NSCELL_CI_FILE_ATTR_NAME:-nscell-file-attr${_workload_resource_id:+-${_workload_resource_id}}}"
+_file_attr_base_image="${NSCELL_CI_FILE_ATTR_BASE_IMAGE:-${_python_alpine_image}}"
+_file_attr_image="${NSCELL_CI_FILE_ATTR_IMAGE:-$(__image_tag nscell-ci/file-attr latest)}"
+
 _procfs_cpu_name="${NSCELL_CI_PROCFS_CPU_NAME:-nscell-procfs-cpu${_workload_resource_id:+-${_workload_resource_id}}}"
 _procfs_cpu_base_image="${NSCELL_CI_PROCFS_CPU_BASE_IMAGE:-${_python_alpine_image}}"
 _procfs_cpu_image="${NSCELL_CI_PROCFS_CPU_IMAGE:-$(__image_tag nscell-ci/procfs-cpu latest)}"
