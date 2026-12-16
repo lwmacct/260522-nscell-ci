@@ -30,10 +30,76 @@ __require_bpf_lsm() {
 }
 
 __check_devices() {
-  local _name="$1"
+  local _name="$1" _pid
 
-  __log "checking cgroup device policy enforcement for ${_name}"
-  __run_probe "$_name" device-policy
+  __log "checking effective cgroup device policy for ${_name}"
+  _pid="$(docker inspect "$_name" --format '{{.State.Pid}}')"
+  if [[ ! "$_pid" =~ ^[1-9][0-9]*$ ]]; then
+    echo "invalid container init pid for ${_name}: ${_pid}" >&2
+    exit 1
+  fi
+  sudo python3 - "$_pid" <<'PY'
+import ctypes
+import errno
+import os
+import struct
+import sys
+
+pid = int(sys.argv[1])
+with open(f"/proc/{pid}/cgroup", encoding="utf-8") as cgroup_file:
+    entry = cgroup_file.readline().strip()
+parts = entry.split(":", 2)
+if len(parts) != 3 or parts[0] != "0" or parts[1] != "":
+    raise SystemExit(f"unexpected unified cgroup entry for pid {pid}: {entry!r}")
+
+path = "/sys/fs/cgroup" + parts[2]
+machine = os.uname().machine
+if machine in ("x86_64", "amd64"):
+    sys_bpf = 321
+elif machine in ("aarch64", "arm64"):
+    sys_bpf = 280
+else:
+    raise SystemExit(f"unsupported architecture for bpf syscall: {machine}")
+
+BPF_PROG_QUERY = 16
+BPF_CGROUP_DEVICE = 6
+BPF_F_QUERY_EFFECTIVE = 1
+capacity = 64
+program_ids = (ctypes.c_uint32 * capacity)()
+attr = bytearray(64)
+target_fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+try:
+    struct.pack_into(
+        "<IIIIQI",
+        attr,
+        0,
+        target_fd,
+        BPF_CGROUP_DEVICE,
+        BPF_F_QUERY_EFFECTIVE,
+        0,
+        ctypes.addressof(program_ids),
+        capacity,
+    )
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    ctypes.set_errno(0)
+    result = libc.syscall(
+        sys_bpf,
+        BPF_PROG_QUERY,
+        (ctypes.c_char * len(attr)).from_buffer(attr),
+        len(attr),
+    )
+    error = ctypes.get_errno()
+finally:
+    os.close(target_fd)
+count = struct.unpack_from("<I", attr, 24)[0]
+if result != 0:
+    name = errno.errorcode.get(error, "unknown")
+    raise SystemExit(f"BPF_PROG_QUERY({path}) failed: errno={error} ({name})")
+if count == 0:
+    raise SystemExit(f"no effective BPF_CGROUP_DEVICE program attached to {path}")
+print(f"device-cgroup-policy-ok cgroup={path} programs={count}")
+PY
   echo "cgroup-device-policy-ok ${_name}"
 }
 
