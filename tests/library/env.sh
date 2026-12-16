@@ -91,6 +91,10 @@ _file_attr_name="${NSCELL_CI_FILE_ATTR_NAME:-nscell-file-attr${_workload_resourc
 _file_attr_base_image="${NSCELL_CI_FILE_ATTR_BASE_IMAGE:-${_python_alpine_image}}"
 _file_attr_image="${NSCELL_CI_FILE_ATTR_IMAGE:-$(__image_tag nscell-ci/file-attr latest)}"
 
+_syscall_allowlist_prune_name="${NSCELL_CI_SYSCALL_ALLOWLIST_PRUNE_NAME:-nscell-syscall-allowlist-prune${_workload_resource_id:+-${_workload_resource_id}}}"
+_syscall_allowlist_prune_base_image="${NSCELL_CI_SYSCALL_ALLOWLIST_PRUNE_BASE_IMAGE:-${_python_alpine_image}}"
+_syscall_allowlist_prune_image="${NSCELL_CI_SYSCALL_ALLOWLIST_PRUNE_IMAGE:-$(__image_tag nscell-ci/syscall-allowlist-prune latest)}"
+
 _procfs_cpu_name="${NSCELL_CI_PROCFS_CPU_NAME:-nscell-procfs-cpu${_workload_resource_id:+-${_workload_resource_id}}}"
 _procfs_cpu_base_image="${NSCELL_CI_PROCFS_CPU_BASE_IMAGE:-${_python_alpine_image}}"
 _procfs_cpu_image="${NSCELL_CI_PROCFS_CPU_IMAGE:-$(__image_tag nscell-ci/procfs-cpu latest)}"
