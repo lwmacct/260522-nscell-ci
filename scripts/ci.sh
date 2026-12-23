@@ -195,13 +195,13 @@ _command_log=""
 _previous=""
 
 for _argument in "$@"; do
-  if [[ "${_previous}" == "--log" ]]; then
+  if [[ "${_previous}" == "--log.path" ]]; then
     _command_log="${_argument}"
     break
   fi
   case "${_argument}" in
-    --log=*)
-      _command_log="${_argument#--log=}"
+    --log.path=*)
+      _command_log="${_argument#--log.path=}"
       break
       ;;
   esac
@@ -247,7 +247,7 @@ Before=docker.service containerd.service
 
 [Service]
 Type=notify
-ExecStart=/usr/bin/nscell daemon --log ${_daemon_log} --metrics-listen 127.0.0.1:9618 ${_daemon_extra_flags}
+ExecStart=/usr/bin/nscell daemon --log.path ${_daemon_log} --metrics.listen 127.0.0.1:9618 ${_daemon_extra_flags}
 TimeoutStartSec=45
 TimeoutStopSec=90
 StartLimitInterval=0
