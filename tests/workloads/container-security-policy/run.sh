@@ -13,6 +13,7 @@ source "${_workload_dir}/library/env.sh"
 source "${_workload_dir}/library/readiness.sh"
 source "${_workload_dir}/library/images.sh"
 source "${_workload_dir}/library/oci.sh"
+source "${_workload_dir}/library/metrics.sh"
 
 _identity_bundle="${_volume_root}/container-security-policy/invalid-host-root-map"
 _identity_id="container-security-host-root-map${_workload_resource_id:+-${_workload_resource_id}}"
@@ -794,7 +795,7 @@ __check_module_autoload_policy() (
 )
 
 __audit_mount_deny_counter() {
-  curl -s http://127.0.0.1:9618/metrics |
+  __metrics_scrape |
     awk '/^nscell_bpf_gate_audit_events_total\{/ &&
       index($0, "operation=\"mount\"") &&
       index($0, "decision=\"deny\"") &&
@@ -847,7 +848,7 @@ __check_audit_log_sampling() {
 
 __virtfs_container_metric() {
   local _metric="$1"
-  curl -s http://127.0.0.1:9618/metrics |
+  __metrics_scrape |
     awk -v _metric="^${_metric}\\{container_hash=" '$0 ~ _metric { print $NF; exit }'
 }
 

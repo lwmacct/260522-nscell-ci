@@ -10,10 +10,10 @@ _repo_root="$(cd "${_workload_dir}/.." && pwd)"
 cd "$_repo_root"
 
 source "${_workload_dir}/library/env.sh"
+source "${_workload_dir}/library/metrics.sh"
 source "${_workload_dir}/library/readiness.sh"
 source "${_workload_dir}/library/images.sh"
 
-_metrics_url="http://127.0.0.1:9618/metrics"
 _read_rounds="${_fuse_cost_read_rounds}"
 _perf_seconds=35
 
@@ -55,7 +55,7 @@ __daemon_cpu_seconds() {
 __snapshot() {
 	local _audit _body _cpu _opcodes
 
-	_body="$(curl -fsS "${_metrics_url}")"
+	_body="$(__metrics_scrape)"
 	_cpu="$(__daemon_cpu_seconds)"
 	_audit="$(awk '/^nscell_bpf_gate_audit_events_total/ { _sum += $2 } END { print _sum + 0 }' <<<"${_body}")"
 	_opcodes="$(awk '

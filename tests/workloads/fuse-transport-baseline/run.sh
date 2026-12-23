@@ -10,6 +10,7 @@ _repo_root="$(cd "${_workload_dir}/.." && pwd)"
 cd "$_repo_root"
 
 source "${_workload_dir}/library/env.sh"
+source "${_workload_dir}/library/metrics.sh"
 source "${_workload_dir}/library/readiness.sh"
 source "${_workload_dir}/library/images.sh"
 
@@ -23,7 +24,7 @@ __cleanup() {
 __metric_value() {
 	local _name="$1"
 
-	curl -fsS http://127.0.0.1:9618/metrics |
+	__metrics_scrape |
 		awk -v _metric="$_name" '$1 == _metric { print $2; found = 1 } END { exit !found }'
 }
 
