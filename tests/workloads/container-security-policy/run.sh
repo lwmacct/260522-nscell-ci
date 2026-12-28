@@ -859,8 +859,8 @@ __check_virtfs_request_accounting() {
 
   __log "checking per-container VirtFS request accounting for ${_name}"
   _requests_before="$(__virtfs_container_metric nscell_virtfs_fuse_container_requests_total)"
-  _duration_before="$(__virtfs_container_metric nscell_virtfs_fuse_request_duration_seconds_total)"
-  _cpu_before="$(__virtfs_container_metric nscell_virtfs_fuse_attributed_cpu_seconds_total)"
+  _duration_before="$(__virtfs_container_metric nscell_virtfs_fuse_container_request_duration_seconds_total)"
+  _cpu_before="$(__virtfs_container_metric nscell_virtfs_fuse_container_attributed_cpu_seconds_total)"
   [[ "${_requests_before}" =~ ^[0-9]+$ ]] || _requests_before=0
   [[ "${_duration_before}" =~ ^[0-9]+([.][0-9]+)?$ ]] || _duration_before=0
   [[ "${_cpu_before}" =~ ^[0-9]+([.][0-9]+)?$ ]] || _cpu_before=0
@@ -869,9 +869,9 @@ __check_virtfs_request_accounting() {
     'for _ in range(500): open("/proc/meminfo", "rb").read()' >/dev/null
 
   _requests_after="$(__virtfs_container_metric nscell_virtfs_fuse_container_requests_total)"
-  _duration_after="$(__virtfs_container_metric nscell_virtfs_fuse_request_duration_seconds_total)"
-  _cpu_after="$(__virtfs_container_metric nscell_virtfs_fuse_attributed_cpu_seconds_total)"
-  _active="$(__virtfs_container_metric nscell_virtfs_fuse_active_requests)"
+  _duration_after="$(__virtfs_container_metric nscell_virtfs_fuse_container_request_duration_seconds_total)"
+  _cpu_after="$(__virtfs_container_metric nscell_virtfs_fuse_container_attributed_cpu_seconds_total)"
+  _active="$(__virtfs_container_metric nscell_virtfs_fuse_container_active_requests)"
   if ! [[ "${_requests_after}" =~ ^[0-9]+$ ]] ||
     ! [[ "${_duration_after}" =~ ^[0-9]+([.][0-9]+)?$ ]] ||
     ! [[ "${_cpu_after}" =~ ^[0-9]+([.][0-9]+)?$ ]] ||
