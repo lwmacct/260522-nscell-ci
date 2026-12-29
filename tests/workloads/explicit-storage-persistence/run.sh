@@ -129,11 +129,14 @@ __main() {
   [[ "$_daemon_pid" =~ ^[1-9][0-9]*$ && "$_docker_pid" =~ ^[1-9][0-9]*$ ]]
   __container_capability_exists "$_container_id_a"
   __assert_container_virtfs "$_pid" /proc/stat
+  # Each fail-stop workload spends starts from the unit's rate limit; reset
+  # the counter so back-to-back runs on one device do not hit it.
+  sudo systemctl reset-failed nscell-daemon.service >/dev/null 2>&1 || true
   sudo systemctl kill --kill-whom=main --signal=SIGKILL nscell-daemon.service
   __wait_for_exit "$_daemon_pid"
-  sudo systemctl reset-failed nscell-daemon.service
-  sudo systemctl start nscell-daemon.service
-  __assert_nscell_ready
+  # systemd restarts the daemon on its own (Restart=on-failure); starting it
+  # by hand would hide a template that lost the self-healing.
+  __wait_for_daemon_self_recovery
   __wait_for_exit "$_pid"
   [[ "$(systemctl show --property MainPID --value docker.service)" == "$_docker_pid" ]] || {
     echo "Docker MainPID changed across the NSCell daemon restart" >&2

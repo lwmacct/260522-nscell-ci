@@ -75,6 +75,9 @@ __main() {
   __assert_container_virtfs "$_pid" /proc/stat
 
   __log "stopping daemon and verifying the fail-stop contract"
+  # Each fail-stop workload spends starts from the unit's rate limit; reset
+  # the counter so back-to-back runs on one device do not hit it.
+  sudo systemctl reset-failed nscell-daemon.service >/dev/null 2>&1 || true
   sudo systemctl stop nscell-daemon.service
   if systemctl is-active --quiet nscell-daemon.service; then
     echo "daemon remained active after systemctl stop" >&2

@@ -168,6 +168,9 @@ __main() {
   _daemon_log_offset="$(sudo wc -l "${_daemon_log}" | awk '{ print $1 }')"
 
   __log "killing the daemon without running its shutdown reconciliation"
+  # Each fail-stop workload spends starts from the unit's rate limit; reset
+  # the counter so back-to-back runs on one device do not hit it.
+  sudo systemctl reset-failed nscell-daemon.service >/dev/null 2>&1 || true
   _daemon_pid="$(__daemon_pid)"
   if [[ ! "$_daemon_pid" =~ ^[1-9][0-9]*$ ]]; then
     echo "daemon main pid is unavailable: ${_daemon_pid:-empty}" >&2
@@ -176,9 +179,9 @@ __main() {
   sudo kill -9 "$_daemon_pid"
   __wait_for_daemon_stop
 
-  sudo systemctl reset-failed nscell-daemon.service >/dev/null 2>&1 || true
-  sudo systemctl start nscell-daemon.service
-  systemctl is-active --quiet nscell-daemon.service
+  # The unit must bring the daemon back by itself (Restart=on-failure); a
+  # manual start here would hide a template that lost the self-healing.
+  __wait_for_daemon_self_recovery
 
   __log "asserting the restart reaped the fixed-root container"
   _new_lines="$(sudo tail -n +"$((_daemon_log_offset + 1))" "${_daemon_log}")"
