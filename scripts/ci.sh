@@ -244,13 +244,22 @@ __install_nscell_systemd_units() {
 [Unit]
 Description=nscell-daemon (NSCell control and data plane)
 Before=docker.service containerd.service
+StartLimitIntervalSec=600
+StartLimitBurst=5
 
 [Service]
 Type=notify
+# Mirror the deployed unit's runtime directory and restart policy so the gate
+# exercises the shape hosts run: the anchors below /run/nscell survive a
+# crash, and systemd brings the daemon back by itself.
+RuntimeDirectory=nscell
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+RestartSec=2
 ExecStart=/usr/bin/nscell daemon --log.path ${_daemon_log} --metrics.listen 127.0.0.1:9618 ${_daemon_extra_flags}
 TimeoutStartSec=45
 TimeoutStopSec=90
-StartLimitInterval=0
 NotifyAccess=main
 OOMScoreAdjust=-500
 LimitNOFILE=infinity
