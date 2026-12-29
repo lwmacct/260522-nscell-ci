@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 import errno
+import math
 import os
 import re
+import resource
 import socket
 import subprocess
 import threading
@@ -9,8 +11,11 @@ import time
 
 
 CGROUP_ROOT = "/sys/fs/cgroup"
+# /proc reports CPU time in USER_HZ ticks, fixed at 100 on Linux.
+USER_HZ = 100
 IDLE_USAGE_LIMIT_PERCENT = 10.0
 IDLE_BUSY_TICK_TOLERANCE = 1
+IDLE_WINDOW_SECONDS = 1.0
 CPU_SYSFS_ROOT = "/sys/devices/system/cpu"
 SEEKABLE_PROCFS_PATHS = [
     "/proc/uptime",
@@ -217,10 +222,17 @@ def assert_cpu_sysfs_passthrough_contract():
     print(f"cpu_sysfs_passthrough_path={online_path} reads=32 thermal_hidden=true write_open=denied")
 
 
+def self_cpu_ticks():
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    return (usage.ru_utime + usage.ru_stime) * USER_HZ
+
+
 def assert_idle_cpu_usage_low():
     first = read_proc_stat_total()
-    time.sleep(1.0)
+    first_self = self_cpu_ticks()
+    time.sleep(IDLE_WINDOW_SECONDS)
     second = read_proc_stat_total()
+    second_self = self_cpu_ticks()
     busy_delta = second[0] - first[0]
     total_delta = second[1] - first[1]
     if total_delta <= 0:
@@ -229,12 +241,18 @@ def assert_idle_cpu_usage_low():
             return
         raise RuntimeError(f"non-positive /proc/stat total delta: {total_delta}, busy_delta={busy_delta}")
 
-    usage = busy_delta * 100.0 / total_delta
-    print(f"idle_proc_stat_usage={usage:.2f}% first={first} second={second}")
-    if usage > IDLE_USAGE_LIMIT_PERCENT and busy_delta > IDLE_BUSY_TICK_TOLERANCE:
+    # The probe shares the cgroup it measures: parsing the first snapshot and
+    # opening the second one is its own CPU, not background load.
+    self_delta = max(0.0, second_self - first_self)
+    background_busy = max(0, busy_delta - math.floor(self_delta + 0.5))
+    usage = background_busy * 100.0 / total_delta
+    print(
+        f"idle_proc_stat_usage={usage:.2f}% first={first} second={second} "
+        f"busy_delta={busy_delta} self_delta_ticks={self_delta:.2f}"
+    )
+    if usage > IDLE_USAGE_LIMIT_PERCENT and background_busy > IDLE_BUSY_TICK_TOLERANCE:
         raise RuntimeError(
-            f"idle /proc/stat CPU usage is {usage:.2f}% ({busy_delta}/{total_delta} busy ticks), "
-            f"want <= {IDLE_USAGE_LIMIT_PERCENT:.0f}% or <= {IDLE_BUSY_TICK_TOLERANCE} busy tick"
+            f"idle /proc/stat CPU usage is {usage:.2f}% ({background_busy}/{total_delta} background busy ticks), "
         )
 
 
