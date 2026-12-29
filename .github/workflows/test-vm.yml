@@ -117,7 +117,7 @@ jobs:
         run: |
           __main() {
             set -euo pipefail
-            oras login --registry ghcr.io \
+            oras login ghcr.io \
               --username "${REGISTRY_USERNAME}" --password-stdin <<<"${REGISTRY_TOKEN}"
           }
 
