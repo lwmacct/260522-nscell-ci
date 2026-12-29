@@ -14,7 +14,7 @@ _vm_name="${NSCELL_VM_NAME:-test-vm-${_resource_id}}"
 _image_alias="${_vm_name}-image"
 
 __verify_vm_contract() {
-  if ! sudo incus exec "${_vm_name}" -- sh -c '
+  if ! incus exec "${_vm_name}" -- sh -c '
     test -f /etc/test-vm-profile &&
       test -x /usr/local/bin/oras &&
       test -x /usr/bin/docker &&
@@ -29,7 +29,7 @@ __import_image() {
   test -s "${_image_dir}/incus.tar.xz"
   test -s "${_image_dir}/disk.qcow2"
   test -s "${_image_dir}/SHA256SUMS"
-  sudo incus --quiet image import \
+  incus --quiet image import \
     "${_image_dir}/incus.tar.xz" \
     "${_image_dir}/disk.qcow2" \
     --alias "${_image_alias}"
@@ -38,19 +38,19 @@ __import_image() {
 __main() {
   test -d "${_share_dir}"
   __import_image
-  sudo incus --quiet init "${_image_alias}" "${_vm_name}" \
+  incus --quiet init "${_image_alias}" "${_vm_name}" \
     --vm \
     -c security.secureboot=false \
     -c limits.cpu="${_vm_cpu}" \
     -c limits.memory="${_vm_memory}"
-  sudo incus --quiet config device add \
+  incus --quiet config device add \
     "${_vm_name}" ci-source disk \
     source="${_share_dir}" \
     path=/opt/nscell-ci \
     readonly=true \
     io.bus=9p
-  sudo incus --quiet start "${_vm_name}"
-  sudo incus wait --timeout=300 --interval=1 "${_vm_name}" agent
+  incus --quiet start "${_vm_name}"
+  incus wait --timeout=300 --interval=1 "${_vm_name}" agent
   __verify_vm_contract
   printf 'vm_name=%s\n' "${_vm_name}" >> "${GITHUB_OUTPUT}"
   printf 'image_alias=%s\n' "${_image_alias}" >> "${GITHUB_OUTPUT}"

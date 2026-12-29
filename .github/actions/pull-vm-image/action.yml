@@ -19,10 +19,6 @@ inputs:
   registry_token:
     description: OCI registry token
     required: true
-  oras_version:
-    description: ORAS CLI version
-    required: false
-    default: 1.3.3
 
 outputs:
   image_dir:
@@ -35,17 +31,22 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Setup ORAS
-      uses: oras-project/setup-oras@v2.0.1
-      with:
-        version: ${{ inputs.oras_version }}
-
+    # oras is pinned inside the VM host image the job runs in; the token is
+    # read from the environment and never appears on a command line.
     - name: Login to registry
-      uses: docker/login-action@v4.2.0
-      with:
-        registry: ${{ inputs.registry }}
-        username: ${{ inputs.registry_username }}
-        password: ${{ inputs.registry_token }}
+      shell: bash
+      env:
+        REGISTRY: ${{ inputs.registry }}
+        REGISTRY_USERNAME: ${{ inputs.registry_username }}
+        REGISTRY_TOKEN: ${{ inputs.registry_token }}
+      run: |
+        __main() {
+          set -euo pipefail
+          oras login --registry "${REGISTRY}" \
+            --username "${REGISTRY_USERNAME}" --password-stdin <<<"${REGISTRY_TOKEN}"
+        }
+
+        __main "$@"
 
     - name: Pull and verify VM artifact
       id: pull

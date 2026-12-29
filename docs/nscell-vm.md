@@ -1,8 +1,21 @@
 # NSCell VM validation
 
 This repository owns dedicated AMD64 Incus VM images for NSCell runtime
-validation. The images are built with `distrobuilder`, while the runner installs
-Incus from the signed Zabbly source at `pkgs.zabbly.com`.
+validation. The images are built with `distrobuilder`, while the VM jobs run inside
+`ghcr.io/lwmacct/260522-nscell-ci:vm-host-latest`, a job container that ships
+Incus pinned from the signed Zabbly source at `pkgs.zabbly.com` (see
+`containers/vm-host/Dockerfile` and `build-cr-vm-host.yml`).
+
+The VM host container is the only place the hypervisor version lives. The
+job starts `incusd` through the package wrapper (`/opt/incus/lib/systemd/incusd`,
+which exports the library, agent, and EDK2 paths) because the container has no
+systemd; the runner always attaches its own network, so the bridge is created
+inside that network and guest traffic is NATed twice; `vhost_vsock` is loaded
+with `modprobe` through a read-only bind mount of the host's `/usr/lib/modules`;
+and `nftables` is installed explicitly because the daemon's firewall backend
+needs it and the plain Ubuntu base does not carry it. `scripts/nested-vm-probe.sh`
+remains the host-side nested-KVM probe; the container shape was validated by
+running the same package set as a `container:` job on the hosted runners.
 
 One production profile is maintained:
 

@@ -18,7 +18,7 @@ __main() {
   bash "${_manifest}" check-selection "${_test_target}" "${_test_targets_json}" >/dev/null
   mapfile -t _test_targets < <(jq -r '.[]' <<<"${_test_targets_json}")
 
-sudo incus exec "${_vm_name}" -- \
+incus exec "${_vm_name}" -- \
   env \
   NSCELL_TEST_TARGET="${_test_target}" \
   NSCELL_TEST_TARGETS_JSON="${_test_targets_json}" \

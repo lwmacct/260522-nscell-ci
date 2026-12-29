@@ -9,21 +9,21 @@ _log_dir="${LOG_DIR:?LOG_DIR is required}"
 __collect_diagnostics() {
   mkdir -p "${_log_dir}"
   {
-    sudo incus list "${_vm_name}" --format=yaml || true
-    sudo incus info "${_vm_name}" --show-log || true
-    sudo incus exec "${_vm_name}" -- ip -4 address show || true
-    sudo incus exec "${_vm_name}" -- ip -4 route show || true
-    sudo incus exec "${_vm_name}" -- cat /etc/resolv.conf || true
-    sudo incus exec "${_vm_name}" -- \
+    incus list "${_vm_name}" --format=yaml || true
+    incus info "${_vm_name}" --show-log || true
+    incus exec "${_vm_name}" -- ip -4 address show || true
+    incus exec "${_vm_name}" -- ip -4 route show || true
+    incus exec "${_vm_name}" -- cat /etc/resolv.conf || true
+    incus exec "${_vm_name}" -- \
       systemctl --no-pager --full status systemd-networkd systemd-resolved || true
-    sudo incus network show incusbr0 || true
-    sudo sysctl net.ipv4.ip_forward || true
-    sudo iptables --numeric --verbose --list FORWARD || true
-    sudo iptables --numeric --verbose --list DOCKER-USER || true
-    sudo nft list ruleset || true
+    incus network show incusbr0 || true
+    sysctl net.ipv4.ip_forward || true
+    iptables --numeric --verbose --list FORWARD || true
+    iptables --numeric --verbose --list DOCKER-USER || true
+    nft list ruleset || true
     ip -4 address show || true
     ip -4 route show || true
-    sudo journalctl --no-pager --unit=incus -n 200 || true
+    tail -n 200 /var/log/incus/incusd.log || true
   } >"${_log_dir}/network-diagnostics.log" 2>&1
 }
 
@@ -40,7 +40,7 @@ __wait_for_agent() {
   local _attempt
 
   for _attempt in $(seq 1 120); do
-    if sudo incus exec "${_vm_name}" -- true >/dev/null 2>&1; then
+    if incus exec "${_vm_name}" -- true >/dev/null 2>&1; then
       return 0
     fi
     sleep 5
@@ -53,10 +53,10 @@ __wait_for_ipv4() {
   local _attempt _address _gateway
 
   for _attempt in $(seq 1 60); do
-    _address="$(sudo incus exec "${_vm_name}" -- \
+    _address="$(incus exec "${_vm_name}" -- \
       ip -4 -o address show dev "${_network_interface}" scope global 2>/dev/null |
       awk 'NR == 1 {print $4}' || true)"
-    _gateway="$(sudo incus exec "${_vm_name}" -- \
+    _gateway="$(incus exec "${_vm_name}" -- \
       ip -4 route show default 2>/dev/null |
       awk 'NR == 1 {print $3}' || true)"
     if [[ -n "${_address}" && -n "${_gateway}" ]]; then
@@ -72,7 +72,7 @@ __wait_for_ipv4() {
 __guest_https_status() {
   local _url="$1"
 
-  sudo incus exec "${_vm_name}" -- curl -4 -sS \
+  incus exec "${_vm_name}" -- curl -4 -sS \
     --retry 2 \
     --connect-timeout 10 \
     --max-time 60 \
@@ -106,15 +106,15 @@ __main() {
   IFS=$'\t' read -r _guest_ipv4_cidr _guest_gateway <<<"${_network_state}"
   _guest_ipv4="${_guest_ipv4_cidr%/*}"
 
-  sudo incus exec "${_vm_name}" -- ip -4 address show dev "${_network_interface}"
-  sudo incus exec "${_vm_name}" -- ip -4 route show
-  sudo incus exec "${_vm_name}" -- cat /etc/resolv.conf
+  incus exec "${_vm_name}" -- ip -4 address show dev "${_network_interface}"
+  incus exec "${_vm_name}" -- ip -4 route show
+  incus exec "${_vm_name}" -- cat /etc/resolv.conf
   ping -c 3 -W 3 "${_guest_ipv4}"
 
-  sudo incus exec "${_vm_name}" -- getent ahostsv4 archive.ubuntu.com
-  sudo incus exec "${_vm_name}" -- getent ahostsv4 security.ubuntu.com
-  sudo incus exec "${_vm_name}" -- getent ahostsv4 ghcr.io
-  sudo incus exec "${_vm_name}" -- getent ahostsv4 registry-1.docker.io
+  incus exec "${_vm_name}" -- getent ahostsv4 archive.ubuntu.com
+  incus exec "${_vm_name}" -- getent ahostsv4 security.ubuntu.com
+  incus exec "${_vm_name}" -- getent ahostsv4 ghcr.io
+  incus exec "${_vm_name}" -- getent ahostsv4 registry-1.docker.io
 
   __assert_guest_https \
     https://archive.ubuntu.com/ubuntu/dists/resolute/InRelease 200

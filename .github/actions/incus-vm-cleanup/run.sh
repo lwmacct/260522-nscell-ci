@@ -25,7 +25,7 @@ __pull_guest_file() {
   local _guest_path="$1"
   local _host_path="$2"
 
-  __bounded "${_pull_timeout}" sudo incus file pull \
+  __bounded "${_pull_timeout}" incus file pull \
     "${_vm_name}${_guest_path}" "${_host_path}" 2>/dev/null || true
 }
 
@@ -38,12 +38,11 @@ __collect_guest_logs() {
   __pull_guest_file /var/log/nscell-runtime.log "${_log_dir}/nscell-runtime.log"
   __pull_guest_file /var/lib/nscell/identity.json "${_log_dir}/nscell-identity.json"
   if [[ -f "${_log_dir}/nscell-identity.json" ]]; then
-    sudo chown "$(id -u):$(id -g)" "${_log_dir}/nscell-identity.json"
     chmod 0644 "${_log_dir}/nscell-identity.json"
   fi
 
   # shellcheck disable=SC2016,SC2024 # The quoted script expands inside the guest.
-  __bounded "${_exec_timeout}" sudo incus exec "${_vm_name}" -- bash -euo pipefail -c '
+  __bounded "${_exec_timeout}" incus exec "${_vm_name}" -- bash -euo pipefail -c '
     __guest_bounded() {
       timeout --signal=TERM --kill-after=2s \
         5s "$@"
@@ -91,10 +90,10 @@ __collect_guest_logs() {
     } 2>&1
     test -f /var/log/nscell/daemon.log && cat /var/log/nscell/daemon.log || true
   ' >"${_log_dir}/guest-diagnostics.log" 2>&1 || true
-  if __bounded "${_pull_timeout}" sudo incus exec "${_vm_name}" -- \
+  if __bounded "${_pull_timeout}" incus exec "${_vm_name}" -- \
     test -d /data/nscell/runs >/dev/null 2>&1; then
     install -d -m 0755 "${_log_dir}/run-logs"
-    __bounded "${_exec_timeout}" sudo incus exec "${_vm_name}" -- bash -c '
+    __bounded "${_exec_timeout}" incus exec "${_vm_name}" -- bash -c '
       find /data/nscell/runs -type f -path "*/logs/*" -printf "%P\\0" |
         tar --null -C /data/nscell/runs --files-from - -cf -
     ' | __bounded "${_exec_timeout}" tar -xf - -C "${_log_dir}/run-logs" || true
@@ -103,8 +102,8 @@ __collect_guest_logs() {
 
 __main() {
   __collect_guest_logs
-  __bounded "${_delete_timeout}" sudo incus delete --force "${_vm_name}" 2>/dev/null || true
-  __bounded "${_delete_timeout}" sudo incus image delete "${_image_alias}" 2>/dev/null || true
+  __bounded "${_delete_timeout}" incus delete --force "${_vm_name}" 2>/dev/null || true
+  __bounded "${_delete_timeout}" incus image delete "${_image_alias}" 2>/dev/null || true
   rm -rf "${_share_dir}"
 }
 

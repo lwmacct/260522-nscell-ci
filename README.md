@@ -48,6 +48,18 @@ The expensive Ubuntu 26.04 systemd environment is published separately as
 remain under `tests/workloads/systemd-pid1/` and are injected at test time, so
 the published image contains no workload assertions.
 
+The hypervisor is published as well. `ghcr.io/lwmacct/260522-nscell-ci:vm-host-latest`
+is the job container of every `Test workloads in VM` job: it carries the Incus
+build pinned in `containers/vm-host/Dockerfile` together with QEMU and OVMF
+from Ubuntu 26.04, `nftables`, and a checksum-pinned `oras`. The job runs
+privileged with the host cgroup namespace and a read-only `/usr/lib/modules`
+bind mount, starts the daemon through the package wrapper without systemd,
+loads `vhost_vsock`, and creates the managed bridge inside the network the
+runner assigns to the job. Nothing is installed on the runner; `Setup Incus VM
+host` is a daemon start, `incus admin init --minimal`, and two FORWARD rules. A
+push that changes `containers/vm-host/` rebuilds and republishes the image, and
+the Zabbly version pin makes a stale rebuild fail instead of drifting.
+
 `Test workloads in VM` is the entry point for the product release workflow and
 for manual runs. The release workflow passes the immutable digest it just built
 together with a suite and an optional target list, while manual runs may pass a

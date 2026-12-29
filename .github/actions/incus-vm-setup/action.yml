@@ -1,5 +1,5 @@
 name: Setup Incus VM host
-description: Install Zabbly Incus and QEMU, initialize managed networking, and size one VM
+description: Start the pinned Incus daemon shipped in the job container, initialize managed networking, and size one VM
 
 inputs:
   host_memory_reserve_mib:
@@ -21,97 +21,70 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Install Incus from Zabbly
+    - name: Start Incus daemon
       shell: bash
       run: |
         __main() {
-          local _architecture _codename
-
-          set -euo pipefail
-          sudo install -d -m 0755 /etc/apt/keyrings
-          sudo curl -fsSL https://pkgs.zabbly.com/key.asc \
-            -o /etc/apt/keyrings/zabbly.asc
-          _codename="$(. /etc/os-release && echo "${VERSION_CODENAME}")"
-          _architecture="$(dpkg --print-architecture)"
-          sudo tee /etc/apt/sources.list.d/zabbly-incus-stable.sources >/dev/null <<EOF
-        Enabled: yes
-        Types: deb
-        URIs: https://pkgs.zabbly.com/incus/stable
-        Suites: ${_codename}
-        Components: main
-        Architectures: ${_architecture}
-        Signed-By: /etc/apt/keyrings/zabbly.asc
-        EOF
-          # GitHub ubuntu-26.04 runners preinstall packages.microsoft.com, which
-          # intermittently fails apt-get update with HTTP 403 and is unused here.
-          sudo rm -f \
-            /etc/apt/sources.list.d/microsoft-prod.list \
-            /etc/apt/sources.list.d/microsoft-prod.sources
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get install --yes --no-install-recommends \
-            ca-certificates \
-            curl \
-            dnsmasq-base \
-            gdisk \
-            iptables \
-            iputils-ping \
-            jq \
-            ovmf \
-            qemu-system-modules-spice \
-            qemu-system-x86 \
-            qemu-utils \
-            xz-utils \
-            incus
-          apt-cache policy incus | grep -F \
-            'https://pkgs.zabbly.com/incus/stable' >/dev/null
-        }
-
-        __main "$@"
-
-    - name: Initialize Incus managed bridge
-      shell: bash
-      run: |
-        __ensure_forward_rule() {
-          local _chain="$1"
-          shift
-
-          if sudo iptables --wait 5 --check "${_chain}" "$@" 2>/dev/null; then
-            return
-          fi
-          sudo iptables --wait 5 --insert "${_chain}" 1 "$@"
-        }
-
-        __main() {
-          local _forward_chain=FORWARD
+          local _daemon=/opt/incus/lib/systemd/incusd
           local _ipv4_address _ipv4_nat
+          local _modules="/usr/lib/modules/$(uname -r)"
 
           set -euo pipefail
-          sudo systemctl enable --now incus.socket
-          sudo incus admin waitready
-          sudo incus admin init --minimal
-
-          if sudo iptables --wait 5 --numeric --list DOCKER-USER \
-            >/dev/null 2>&1; then
-            _forward_chain=DOCKER-USER
+          # The job runs as root inside the pinned VM host image. The daemon
+          # comes from that image and is started through the package wrapper,
+          # which exports the library, agent and EDK2 paths its systemd unit
+          # would; there is no systemd in the job container.
+          test -x "${_daemon}"
+          test -c /dev/kvm
+          # VMs need vhost_vsock, which the runner host does not load by
+          # default. The daemon modprobes it only when it can see the host's
+          # module directory, which the job bind-mounts read-only, so load it
+          # here where a failure names the cause.
+          test -d "${_modules}"
+          modprobe vhost_vsock
+          test -c /dev/vhost-vsock
+          setsid --fork "${_daemon}" --group incus-admin \
+            --logfile /var/log/incus/incusd.log \
+            </dev/null >/var/log/incus/incusd.out 2>&1
+          if ! incus admin waitready --timeout 120; then
+            cat /var/log/incus/incusd.out /var/log/incus/incusd.log >&2 || true
+            return 1
           fi
-          __ensure_forward_rule "${_forward_chain}" \
+          incus admin init --minimal
+          __ensure_forward_rule FORWARD \
             --in-interface incusbr0 \
             --jump ACCEPT
-          __ensure_forward_rule "${_forward_chain}" \
+          __ensure_forward_rule FORWARD \
             --out-interface incusbr0 \
             --match conntrack \
             --ctstate RELATED,ESTABLISHED \
             --jump ACCEPT
 
-          test "$(sudo sysctl -n net.ipv4.ip_forward)" = 1
-          _ipv4_address="$(sudo incus network get incusbr0 ipv4.address)"
-          _ipv4_nat="$(sudo incus network get incusbr0 ipv4.nat)"
+          test "$(sysctl -n net.ipv4.ip_forward)" = 1
+          _ipv4_address="$(incus network get incusbr0 ipv4.address)"
+          _ipv4_nat="$(incus network get incusbr0 ipv4.nat)"
           test -n "${_ipv4_address}"
           test "${_ipv4_address}" != none
           test "${_ipv4_nat}" = true
-          test -c /dev/kvm
-          sudo incus version
-          sudo incus network show incusbr0
+          incus version
+          incus network show incusbr0
+          {
+            echo "## VM host"
+            echo
+            echo "- Incus: \`$(dpkg-query --show --showformat='${Version}' incus)\`"
+            echo "- QEMU: \`$(qemu-system-x86_64 --version | head -n 1)\`"
+            echo "- Bridge: \`${_ipv4_address}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+        }
+
+        __ensure_forward_rule() {
+          local _chain="$1"
+          shift
+
+          if iptables --wait 5 --check "${_chain}" "$@" 2>/dev/null; then
+            return
+          fi
+          iptables --wait 5 --insert "${_chain}" 1 "$@"
         }
 
         __main "$@"
