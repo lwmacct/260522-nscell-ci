@@ -22,4 +22,4 @@ runs:
         VM_NAME: ${{ inputs.vm_name }}
         NETWORK_INTERFACE: ${{ inputs.network_interface }}
         LOG_DIR: ${{ inputs.log_dir }}
-      run: bash "${{ github.action_path }}/run.sh"
+      run: bash "${GITHUB_ACTION_PATH}/run.sh"

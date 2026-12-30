@@ -241,7 +241,6 @@ jobs:
         id: share
         uses: ./.github/actions/prepare-vm-share
         with:
-          ci_repo: ${{ github.workspace }}
           test_target: ${{ matrix.name }}
 
       - name: Start isolated VM
@@ -264,16 +263,19 @@ jobs:
           daemon_flags: ${{ inputs.daemon_flags }}
 
       - name: Cleanup isolated VM
+        id: cleanup
         if: always()
         uses: ./.github/actions/incus-vm-cleanup
         with:
           test_target: ${{ matrix.name }}
-          log_dir: ${{ runner.temp }}/test-vm-${{ matrix.name }}-logs
 
+      # The cleanup step names the directory it created inside the job
+      # container; an empty value would turn the path glob into the whole
+      # filesystem, so the upload only runs once the directory exists.
       - name: Upload VM diagnostics
-        if: always()
+        if: always() && steps.cleanup.outputs.log_dir != ''
         uses: actions/upload-artifact@v7.0.1
         with:
           name: test-vm-${{ inputs.image_name || 'standard' }}-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/test-vm-${{ matrix.name }}-logs/**
+          path: ${{ steps.cleanup.outputs.log_dir }}/**
           if-no-files-found: ignore

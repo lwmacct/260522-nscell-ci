@@ -30,4 +30,4 @@ runs:
         TEST_TARGETS_JSON: ${{ inputs.test_targets_json }}
         NSCELL_IMAGE: ${{ inputs.nscell_image }}
         NSCELL_CI_DAEMON_FLAGS: ${{ inputs.daemon_flags }}
-      run: bash "${{ github.action_path }}/run.sh"
+      run: bash "${GITHUB_ACTION_PATH}/run.sh"

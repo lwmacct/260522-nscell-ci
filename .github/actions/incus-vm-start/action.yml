@@ -38,4 +38,4 @@ runs:
         TEST_TARGET: ${{ inputs.test_target }}
         VM_CPU: ${{ inputs.vm_cpu }}
         VM_MEMORY: ${{ inputs.vm_memory }}
-      run: bash "${{ github.action_path }}/run.sh"
+      run: bash "${GITHUB_ACTION_PATH}/run.sh"

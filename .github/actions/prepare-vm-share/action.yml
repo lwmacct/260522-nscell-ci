@@ -2,16 +2,13 @@ name: Prepare VM source share
 description: Copy the CI checkout into the read-only 9p share used by one test VM
 
 inputs:
-  ci_repo:
-    description: Path to the checked-out CI repository
-    required: true
   test_target:
     description: Concrete workload or workload group name used to derive the isolated share path
     required: true
 
 outputs:
   share_dir:
-    description: Host directory containing the read-only CI snapshot
+    description: Job container directory containing the read-only CI snapshot
     value: ${{ steps.prepare.outputs.share_dir }}
 
 runs:
@@ -20,7 +17,8 @@ runs:
     - name: Copy CI checkout to share
       id: prepare
       shell: bash
+      # The job runs in a container: GITHUB_WORKSPACE is the path inside it,
+      # while the github.workspace expression names the host path.
       env:
-        CI_REPO: ${{ inputs.ci_repo }}
         TEST_TARGET: ${{ inputs.test_target }}
-      run: bash "${{ github.action_path }}/run.sh"
+      run: bash "${GITHUB_ACTION_PATH}/run.sh"

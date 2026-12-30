@@ -5,16 +5,20 @@ inputs:
   test_target:
     description: Concrete workload or workload group name used to derive VM and share paths
     required: true
+
+outputs:
   log_dir:
-    description: Host directory receiving VM diagnostics
-    required: true
+    description: Job container directory that received the VM diagnostics; empty when the step failed before creating it
+    value: ${{ steps.cleanup.outputs.log_dir }}
 
 runs:
   using: composite
   steps:
     - name: Collect diagnostics and delete VM
+      id: cleanup
       shell: bash
       env:
         TEST_TARGET: ${{ inputs.test_target }}
-        LOG_DIR: ${{ inputs.log_dir }}
-      run: bash "${{ github.action_path }}/run.sh"
+      # RUNNER_TEMP is the path inside the job container; the runner.temp
+      # expression names the host path, which the artifact upload cannot read.
+      run: bash "${GITHUB_ACTION_PATH}/run.sh"

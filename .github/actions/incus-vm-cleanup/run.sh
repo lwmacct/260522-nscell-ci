@@ -3,7 +3,7 @@
 set -euo pipefail
 
 _test_target="${TEST_TARGET:?TEST_TARGET is required}"
-_log_dir="${LOG_DIR:?LOG_DIR is required}"
+_log_dir="${RUNNER_TEMP:-/tmp}/test-vm-${_test_target}-logs"
 _run_id="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${_test_target}"
 _resource_hash="$(printf '%s' "${_run_id}" | sha256sum | cut -d ' ' -f1)"
 _resource_id="run-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${_resource_hash:0:16}"
@@ -31,6 +31,7 @@ __pull_guest_file() {
 
 __collect_guest_logs() {
   mkdir -p "${_log_dir}"
+  printf 'log_dir=%s\n' "${_log_dir}" >> "${GITHUB_OUTPUT}"
 
   __pull_guest_file /var/log/nscell/daemon.log "${_log_dir}/nscell-daemon.log"
   __pull_guest_file /var/log/nscell-runtime-invocations.log \
